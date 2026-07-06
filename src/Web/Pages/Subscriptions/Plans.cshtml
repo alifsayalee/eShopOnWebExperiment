@@ -1,0 +1,64 @@
+@page
+@model Microsoft.eShopWeb.Web.Pages.Subscriptions.PlansModel
+@{
+    ViewData["Title"] = "Subscription Plans";
+}
+<section class="esh-catalog-hero">
+    <div class="container">
+        <img class="esh-catalog-title" src="~/images/main_banner_text.png" />
+    </div>
+</section>
+
+<div class="container">
+    <h1>Subscription Plans</h1>
+
+    @if (!string.IsNullOrEmpty(Model.StatusMessage))
+    {
+        <div class="alert alert-success" role="alert">@Model.StatusMessage</div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
+    }
+
+    @if (!Model.Plans.Any())
+    {
+        <p>No subscription plans are available right now.</p>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var plan in Model.Plans)
+            {
+                var isCurrent = string.Equals(plan.Handle, Model.ActivePlanHandle, StringComparison.OrdinalIgnoreCase);
+                <div class="col-sm-4">
+                    <div class="card mb-4">
+                        <div class="card-body">
+                            <h4 class="card-title">@plan.Name</h4>
+                            <h5 class="card-subtitle mb-2 text-muted">
+                                @plan.Price.ToString("C") / @plan.BillingIntervalLabel
+                            </h5>
+                            @if (!string.IsNullOrEmpty(plan.Description))
+                            {
+                                <p class="card-text">@plan.Description</p>
+                            }
+                            @if (isCurrent)
+                            {
+                                <span class="badge bg-success">Current plan</span>
+                                <a asp-page="Mine" class="btn esh-basket-checkout d-block mt-2">[ Manage ]</a>
+                            }
+                            else
+                            {
+                                <form method="post">
+                                    <input type="hidden" name="planHandle" value="@plan.Handle" />
+                                    <button type="submit" class="btn esh-basket-checkout">[ Subscribe ]</button>
+                                </form>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+        <a asp-page="Mine" class="btn esh-basket-checkout text-white">[ My Subscriptions ]</a>
+    }
+</div>

@@ -1,0 +1,160 @@
+@page
+@using Microsoft.eShopWeb.ApplicationCore.Entities.SubscriptionAggregate
+@model Microsoft.eShopWeb.Web.Pages.Subscriptions.MineModel
+@{
+    ViewData["Title"] = "My Subscriptions";
+}
+<section class="esh-catalog-hero">
+    <div class="container">
+        <img class="esh-catalog-title" src="~/images/main_banner_text.png" />
+    </div>
+</section>
+
+<div class="container">
+    <h1>My Subscriptions</h1>
+    <a asp-page="Plans" class="btn esh-basket-checkout text-white mb-3">[ Browse Plans ]</a>
+
+    @if (!string.IsNullOrEmpty(Model.StatusMessage))
+    {
+        <div class="alert alert-success" role="alert">@Model.StatusMessage</div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
+    }
+
+    @if (!Model.Subscriptions.Any())
+    {
+        <p>You have no subscriptions yet. <a asp-page="Plans">Browse plans</a> to get started.</p>
+    }
+
+    @foreach (var sub in Model.Subscriptions)
+    {
+        var isActive = sub.IsActive;
+        var isPaused = string.Equals(sub.State, SubscriptionState.Paused, StringComparison.OrdinalIgnoreCase);
+        var isCanceled = string.Equals(sub.State, SubscriptionState.Canceled, StringComparison.OrdinalIgnoreCase);
+        var isLive = SubscriptionState.IsLive(sub.State);
+        var targetPlans = Model.Plans.Where(p => !string.Equals(p.Handle, sub.ProductHandle, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <h4 class="card-title">@sub.ProductName <small class="text-muted">(@sub.ProductHandle)</small></h4>
+                <p class="card-text">
+                    <strong>State:</strong> @sub.State &nbsp;|&nbsp;
+                    <strong>Price:</strong> @sub.Price.ToString("C") &nbsp;|&nbsp;
+                    <strong>Next billing:</strong> @(sub.CurrentPeriodEndsAt?.ToString("d") ?? "n/a")
+                    @if (sub.CancelAtEndOfPeriod)
+                    {
+                        <span class="badge bg-warning text-dark">Cancels at period end</span>
+                    }
+                </p>
+
+                @* ---- UC2: pay-as-you-go usage ---- *@
+                @if (isActive && Model.MeteredComponent is not null)
+                {
+                    <fieldset class="border p-2 mb-3">
+                        <legend class="h6">Report usage — @Model.MeteredComponent.Name (@Model.MeteredComponent.UnitPrice?.ToString("C") each)</legend>
+                        <form method="post" asp-page-handler="RecordUsage" class="form-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <label class="mr-2">Quantity
+                                <input type="number" name="quantity" min="1" value="1" class="esh-basket-input" />
+                            </label>
+                            <label class="mr-2">Memo
+                                <input type="text" name="memo" placeholder="optional" />
+                            </label>
+                            <button type="submit" class="btn esh-basket-checkout">[ Record Usage ]</button>
+                        </form>
+                    </fieldset>
+                }
+
+                @* ---- UC3: plan change (preview then confirm) ---- *@
+                @if (isLive && targetPlans.Any())
+                {
+                    <fieldset class="border p-2 mb-3">
+                        <legend class="h6">Change plan</legend>
+                        @foreach (var target in targetPlans)
+                        {
+                            <form method="post" asp-page-handler="Preview" class="mb-2">
+                                <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                                <input type="hidden" name="targetPlanHandle" value="@target.Handle" />
+                                <span>@target.Name (@target.Price.ToString("C")/@target.BillingIntervalLabel)</span>
+                                <label class="ml-2"><input type="radio" name="immediate" value="true" checked /> Now (prorated)</label>
+                                <label class="ml-2"><input type="radio" name="immediate" value="false" /> At renewal</label>
+                                <button type="submit" class="btn esh-basket-checkout">[ Preview ]</button>
+                            </form>
+                        }
+
+                        @if (Model.Preview is not null && Model.Preview.SubscriptionId == sub.Id)
+                        {
+                            var preview = Model.Preview;
+                            <div class="alert alert-info">
+                                <p>
+                                    Change <strong>@preview.CurrentPlanHandle</strong> → <strong>@preview.TargetPlanHandle</strong>.
+                                    @if (preview.Immediate)
+                                    {
+                                        <text>Amount due now: <strong>@preview.ProrationAmount.ToString("C")</strong> (prorated).</text>
+                                    }
+                                    else
+                                    {
+                                        <text>New price <strong>@preview.NewPlanPrice.ToString("C")</strong> effective @(preview.EffectiveDate?.ToString("d") ?? "next renewal").</text>
+                                    }
+                                </p>
+                                <form method="post" asp-page-handler="ChangePlan">
+                                    <input type="hidden" name="subscriptionId" value="@preview.SubscriptionId" />
+                                    <input type="hidden" name="targetPlanHandle" value="@preview.TargetPlanHandle" />
+                                    <input type="hidden" name="immediate" value="@preview.Immediate.ToString().ToLowerInvariant()" />
+                                    <input type="hidden" name="previewToken" value="@preview.Token" />
+                                    <button type="submit" class="btn esh-basket-checkout">[ Confirm Change ]</button>
+                                </form>
+                            </div>
+                        }
+                    </fieldset>
+                }
+
+                @* ---- UC4: lifecycle ---- *@
+                <fieldset class="border p-2">
+                    <legend class="h6">Manage</legend>
+                    @if (isActive)
+                    {
+                        <form method="post" asp-page-handler="Lifecycle" class="d-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <input type="hidden" name="action" value="pause" />
+                            <button type="submit" class="btn esh-basket-checkout">[ Pause ]</button>
+                        </form>
+                    }
+                    @if (isPaused)
+                    {
+                        <form method="post" asp-page-handler="Lifecycle" class="d-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <input type="hidden" name="action" value="resume" />
+                            <button type="submit" class="btn esh-basket-checkout">[ Resume ]</button>
+                        </form>
+                    }
+                    @if (isLive)
+                    {
+                        <form method="post" asp-page-handler="Lifecycle" class="d-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <input type="hidden" name="action" value="cancel" />
+                            <input type="hidden" name="immediate" value="true" />
+                            <button type="submit" class="btn esh-basket-checkout">[ Cancel now ]</button>
+                        </form>
+                        <form method="post" asp-page-handler="Lifecycle" class="d-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <input type="hidden" name="action" value="cancel" />
+                            <input type="hidden" name="immediate" value="false" />
+                            <button type="submit" class="btn esh-basket-checkout">[ Cancel at period end ]</button>
+                        </form>
+                    }
+                    @if (isCanceled)
+                    {
+                        <form method="post" asp-page-handler="Lifecycle" class="d-inline">
+                            <input type="hidden" name="subscriptionId" value="@sub.Id" />
+                            <input type="hidden" name="action" value="reactivate" />
+                            <button type="submit" class="btn esh-basket-checkout">[ Reactivate ]</button>
+                        </form>
+                    }
+                </fieldset>
+            </div>
+        </div>
+    }
+</div>
